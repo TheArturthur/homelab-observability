@@ -1,0 +1,51 @@
+scrape_configs:
+  - job_name: 'Prometheus'
+    # Read-only user for the self-scrape Harmless before web-config-auth.yml is loaded.
+    basic_auth:
+      username: prometheus
+      password_file: /run/secrets/prometheus_self_basic_auth_password
+    file_sd_configs:
+      - files:
+        - '../targets/*.yaml'
+        refresh_interval: 1m
+    relabel_configs:
+      # The target is labelled "Prometheus Metrics"; the old anchored 'Prometheus' kept nothing, so this
+      # job scraped no target and prometheus_* self-metrics (e.g. config-reload alerts) were empty.
+      - source_labels: [jobname]
+        regex: 'Prometheus Metrics'
+        action: keep
+      - source_labels: [__address__]
+        target_label: instance
+      - source_labels: [__address__]
+        regex: '(.+):(.+)'
+        replacement: $1
+        target_label: host
+      - source_labels: [__address__]
+        regex: '(.+):(.+)'
+        replacement: $2
+        target_label: port
+
+  - job_name: "Raspi3 Prometheus Federation"
+    honor_labels: true
+    metrics_path: '/federate'
+    params:
+      'match[]':
+        - '{prometheus="raspi3"}'
+    file_sd_configs:
+      - files:
+         - '../targets/*.yaml'
+        refresh_interval: 1m
+    relabel_configs:
+      - source_labels: [jobname]
+        regex: "Prometheus Federation"
+        action: keep
+      - source_labels: [__address__]
+        target_label: instance
+      - source_labels: [__address__]
+        regex: '(.+):(.+)'
+        replacement: $1
+        target_label: host
+      - source_labels: [__address__]
+        regex: '(.+):(.+)'
+        replacement: $2
+        target_label: port

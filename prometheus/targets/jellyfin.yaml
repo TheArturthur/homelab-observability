@@ -1,0 +1,16 @@
+- targets:
+    - "homeserver:8096"
+  labels:
+    jobname: "Jellyfin Metrics"
+    prometheus: "homeserver"
+    alert_type: "server"
+
+- targets:
+    - "http://homeserver:8096/Sessions"
+  labels:
+    jobname: "JSON Exporter"
+    prometheus: "homeserver"
+    host: "homeserver"
+    module: "jellyfin"
+    alert_type: "server"
+

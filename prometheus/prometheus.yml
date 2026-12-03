@@ -1,0 +1,24 @@
+global:
+  scrape_interval: 1m
+  scrape_timeout: 10s
+  evaluation_interval: 1m
+  external_labels:
+    prometheus: homeserver
+  
+rule_files:
+  - './rules/*_alerts.yml'
+  - './rules/*_records.yml'
+
+alerting:
+  alertmanagers:
+    - basic_auth:
+        username: sender
+        password_file: /etc/am-auth/sender.pw
+      static_configs:
+        - targets:
+          - 'homeserver:9093'
+          - 'raspi3:9093'
+
+scrape_config_files:
+  - './scrape_configs/*.yml'
+

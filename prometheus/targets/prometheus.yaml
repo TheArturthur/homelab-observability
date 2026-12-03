@@ -1,0 +1,14 @@
+- targets:
+    - "homeserver:9090"
+  labels:
+    jobname: "Prometheus Metrics"
+    prometheus: "homeserver"
+    alert_type: "server"
+
+- targets:
+    - "raspi3:9090"
+  labels:
+    jobname: "Prometheus Federation"
+    prometheus: "homeserver"
+    alert_type: "server"
+

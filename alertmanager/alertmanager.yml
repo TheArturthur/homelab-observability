@@ -1,0 +1,154 @@
+# global:
+
+# The directory from which notification templates are read.
+templates:
+  - '/opt/monitoring/alertmanager/templates/*.tmpl'
+
+# The root route on which each incoming alert enters.
+# Only critical alerts reach Telegram. Everything else stays in Alertmanager, where an external
+# dashboard adapter polls its API (no notification integration). The severity contract is documented
+# in prometheus/rules/server_alerts.yml.
+route:
+  group_by: ['prometheus']
+  repeat_interval: 72h
+  receiver: 'Dashboard Only'
+  routes:
+    # Dead man's switch: the always-firing Watchdog goes only to an Uptime Kuma push monitor on
+    # the NAS, every 5 min. If it stops arriving, Kuma alerts Telegram from the NAS.
+    - matchers: [ 'alertname="Watchdog"', 'prometheus="homeserver"' ]
+      receiver: 'Kuma Heartbeat'
+      group_by: ['alertname']
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 5m
+    - matchers: [ 'alertname="Watchdog"' ]
+      receiver: 'Dashboard Only'
+    # Telegram itself may be what is failing: send it through ntfy instead.
+    - matchers: [ 'alertname="Alertmanager Notifications Failing"' ]
+      receiver: 'NTFY Base'
+      continue: true
+    # Agents webhook (shadow-mode intake): critical/high alerts are also posted to an internal
+    # automation endpoint, reachable only over the VPN/overlay network.
+    - matchers: [ 'severity=~"critical|high"' ]
+      receiver: 'Agents Webhook'
+      continue: true
+      group_by: ['alertname', 'host', 'severity']
+      repeat_interval: 7d
+    # Per-alert groups with a 15m group_interval: a resolve flushes only at the next group tick, so an
+    # alert that drops out of AM for <15m and comes back sends no false RESOLVED. New alerts still go
+    # out after group_wait; real resolves arrive up to 15m late.
+    - matchers: [ 'severity="critical"' ]
+      receiver: 'Telegram Base'
+      group_by: ['alertname', 'host', 'prometheus']
+      group_interval: 15m
+    # There is deliberately no daily "minor alerts" Telegram digest: warning/info alerts are read
+    # from the Alertmanager API by the dashboard adapter instead.
+
+inhibit_rules:
+  - source_matchers: 
+      - severity="critical"
+    target_matchers: 
+      - severity=~"warning|info|high"
+    equal: 
+      - alertname
+      - service
+      - instance
+  
+  - source_matchers: 
+      - severity="warning"
+    target_matchers: 
+      - severity=~"info|high"
+    equal: 
+      - alertname
+      - service
+      - instance
+
+  - source_matchers: 
+      - severity="high"
+    target_matchers: 
+      - severity="info"
+    equal: 
+      - alertname
+      - service
+      - instance
+
+  - source_matchers: 
+      - prometheus="homeserver"
+    target_matchers: 
+      - prometheus="raspi3"
+    equal: 
+      - alertname
+      - service
+      - instance
+
+  # raspi3's copy of Restore Test Stale has no scrape path to the homeserver-local metric it
+  # checks, so it fires regardless of real health. raspi3's Watchdog (always firing) silences it;
+  # homeserver's own copy is untouched.
+  # Revert: delete this block and reload.
+  - source_matchers:
+      - alertname="Watchdog"
+      - prometheus="raspi3"
+    target_matchers:
+      - alertname="Restore Test Stale"
+      - prometheus="raspi3"
+
+  - source_matchers: 
+      - alertname="Web Unreachable"
+    target_matchers: 
+      - alertname="Web Error Code"
+    equal: 
+      - host
+      - url
+
+  - source_matchers: 
+      - host=~"homenas"
+      - hrStorageDescr="/volume1"
+    target_matchers: 
+      - host=~"homeserver|raspi4|jellyfin-server"
+      - device=~"homenas:/volume1.+"
+    equal: 
+      - alertname
+      - severity
+
+  - source_matchers: 
+      - alertname="Host Unreachable"
+    target_matchers: 
+      - alertname=~".*"
+    equal: 
+      - host
+
+receivers:
+  # No integrations: the alert stays visible in Alertmanager's API, which the dashboard adapter polls.
+  - name: 'Dashboard Only'
+
+  - name: 'Telegram Base'
+    telegram_configs:
+      - bot_token_file: '/run/secrets/telegram_bot_token'
+        # Alertmanager does not expand env vars: put your real chat id here (see .env.example).
+        chat_id: -1001234567890
+        message_thread_id: 1
+        message: '{{ template "telegram.homelab.message" . }}'
+        send_resolved: true
+
+  - name: 'Kuma Heartbeat'
+    webhook_configs:
+      - url_file: '/run/secrets/kuma_push_url'
+        send_resolved: false
+
+  - name: 'NTFY Base'
+    webhook_configs:
+      - url_file: '/run/secrets/ntfy_url'
+        send_resolved: true
+        http_config:
+          basic_auth:
+            username: alertmanager
+            password_file: '/run/secrets/ntfy_password'
+
+  # URL by overlay-network IP, not by name (the name also resolves to public IPv6 addresses).
+  - name: 'Agents Webhook'
+    webhook_configs:
+      - url: 'http://192.0.2.10:9095/api/routine-triggers/public/ROUTINE_ID/fire'
+        send_resolved: true
+        http_config:
+          authorization:
+            credentials_file: '/run/secrets/agents_webhook_token'

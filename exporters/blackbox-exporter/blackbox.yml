@@ -1,0 +1,14 @@
+modules:
+  http_test:
+    prober: http
+    http:
+      preferred_ip_protocol: "ip4"
+      enable_http2: false
+    timeout: 60s
+  http_401_test:
+    prober: http
+    http:
+      preferred_ip_protocol: "ip4"
+      valid_status_codes: [200,201,401]
+  icmp:
+    prober: icmp

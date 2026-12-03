@@ -1,0 +1,37 @@
+- targets:
+    - "macbook"
+    - "desktop"
+  labels:
+    jobname: "Blackbox Check PING"
+    module: "icmp"
+    prometheus: "homeserver"
+
+- targets:
+    - "homeserver"
+    - "homenas"
+    - "raspi3"
+  labels:
+    jobname: "Blackbox Check PING"
+    module: "icmp"
+    prometheus: "homeserver"
+    alert_type: "server"
+
+- targets:
+    - "https://paperless.example.com"
+    - "https://requests.example.com"
+    - "https://kavita.example.com"
+    - "https://calibre.example.com"
+    - "https://audiobookshelf.example.com"
+    - "https://jellyfin.example.com"
+    - "https://home.example.com"
+    - "https://ntfy.example.com"
+    - "https://grafana.example.com"
+    # Internal-only service: bound to the overlay-network address, not public
+    - "http://192.0.2.10:8093/"
+  labels:
+    jobname: "Blackbox Check WEB"
+    module: "http_test"
+    host: "homeserver"
+    prometheus: "homeserver"
+    alert_type: "server"
+

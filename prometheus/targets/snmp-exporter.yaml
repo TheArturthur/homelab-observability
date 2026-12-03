@@ -1,0 +1,15 @@
+- targets:
+    - "homeserver:9116"
+  labels:
+    jobname: "SNMP Metrics"
+    prometheus: "homeserver"
+    alert_type: "server"
+
+- targets:
+    - "homenas"
+  labels:
+    jobname: "SNMP Exporter"
+    prometheus: "homeserver"
+    module: "synology"
+    alert_type: "server"
+

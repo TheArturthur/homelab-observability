@@ -1,0 +1,73 @@
+scrape_configs:
+  - job_name: 'Blackbox Exporter Metrics'
+    file_sd_configs:
+      - files:
+        - '../targets/*.yaml'
+        refresh_interval: 1m
+    relabel_configs:
+      - source_labels: [jobname]
+        regex: 'Blackbox Exporter Metrics'
+        action: keep
+      - source_labels: [__address__]
+        regex: '(.+):(.+)'
+        replacement: $1
+        target_label: host
+      - source_labels: [__address__]
+        regex: '(.+):(.+)'
+        replacement: $2
+        target_label: port
+      - source_labels: [__address__]
+        target_label: instance
+
+  - job_name: 'Blackbox Exporter HTTPS'
+    metrics_path: /probe
+    scrape_timeout: 20s
+    file_sd_configs:
+      - files:
+        - '../targets/*.yaml'
+        - '../targets/*.yaml'
+        refresh_interval: 1m
+    relabel_configs:
+      - source_labels: [jobname]
+        regex: 'Blackbox Check WEB'
+        action: keep
+      - source_labels: [module]
+        target_label: __param_module
+      - source_labels: [__address__]
+        regex: '(https?://)?(.+)(:(.+))?'
+        replacement: $2
+        target_label: service
+      - source_labels: [__address__]
+        regex: '(https?://)?(.+)(:(.+))?'
+        replacement: $4
+        target_label: port
+      - source_labels: [__address__]
+        target_label: url
+      - source_labels: [__address__]
+        target_label: __param_target
+      - target_label: __address__
+        replacement: 'localhost:9115'
+
+  - job_name: 'Blackbox Exporter PING'
+    metrics_path: /probe
+    file_sd_configs:
+      - files:
+        - '../targets/*.yaml'
+        - '../targets/*.yaml'
+        refresh_interval: 1m
+    relabel_configs:
+      - source_labels: [jobname]
+        regex: 'Blackbox Check PING'
+        action: keep
+      - source_labels: [module]
+        target_label: __param_module
+      - source_labels: [__address__]
+        target_label: host
+      - target_label: port
+        replacement: ICMP
+      - source_labels: [__address__]
+        target_label: instance
+      - source_labels: [__address__]
+        target_label: __param_target
+      - target_label: __address__
+        replacement: 'localhost:9115'

@@ -1,0 +1,65 @@
+# Recording rules that give every host type the same metric names, so alert rules are written once.
+# Linux (node_exporter), Windows (windows_exporter / legacy wmi_exporter) and Synology (SNMP) all
+# feed the same `homelab_*` series; the `or` chains pick whichever source exists for a target.
+groups:
+  - name: homelab_basics
+    rules:
+      # Uptime
+      - record: homelab_uptime_minutes
+        expr: (time() - (node_boot_time_seconds or windows_system_system_up_time or wmi_system_system_up_time)) / 60
+
+      # CPU (the last branch is the Synology SNMP UCD-SNMP CPU gauges)
+      - record: homelab_cpu_percentage_usage
+        expr: >-
+          100 - avg(irate(node_cpu_seconds_total{mode="idle"}[5m])) without(cpu) * 100
+          or 100 - avg(irate(wmi_cpu_time_total{mode="idle"}[5m])) without(cpu) * 100
+          or 100 - avg(irate(windows_cpu_time_total{mode="idle"}[5m])) without(cpu,core) * 100
+          or 100 - avg(irate(node_cpu{mode="idle"}[5m])) without(cpu) * 100
+          or (ssCpuSystem + ssCpuUser)
+
+      # Memory
+      - record: homelab_memory_percentage_usage
+        expr: >-
+          (node_memory_MemTotal_bytes - (node_memory_MemFree_bytes + node_memory_Cached_bytes + node_memory_Buffers_bytes)) / node_memory_MemTotal_bytes * 100
+          or (((wmi_os_virtual_memory_bytes - wmi_os_virtual_memory_free_bytes) / wmi_os_virtual_memory_bytes) * 100)
+          or (((windows_os_virtual_memory_bytes - windows_os_virtual_memory_free_bytes) / windows_os_virtual_memory_bytes) * 100)
+          or (node_memory_MemTotal - (node_memory_MemFree + node_memory_Cached + node_memory_Buffers)) / node_memory_MemTotal * 100
+          or (memTotalReal - (memAvailReal + memCached + memBuffer)) / memTotalReal * 100
+
+      - record: homelab_memory_swap_percentage_usage
+        expr: (1 - (node_memory_SwapFree_bytes / node_memory_SwapTotal_bytes)) * 100
+
+      # Filesystem (the last branch is hrStorage from the Synology SNMP walk)
+      - record: homelab_filesystem_percentage_usage
+        expr: >-
+          (node_filesystem_size_bytes{mountpoint!~"/run.*"} - node_filesystem_free_bytes{mountpoint!~"/run.*"}) / node_filesystem_size_bytes{mountpoint!~"/run.*"} * 100
+          or (node_filesystem_size{mountpoint!~"/run.*"} - node_filesystem_free{mountpoint!~"/run.*"}) / node_filesystem_size{mountpoint!~"/run.*"} * 100
+          or (1 - (hrStorageSize - hrStorageUsed) / hrStorageSize) * 100
+
+      - record: homelab_filesystem_5h_predict_free_bytes
+        expr: predict_linear(node_filesystem_free_bytes[1h], 5 * 3600) or predict_linear(raidFreeSize[1h], 5 * 3600)
+
+      - record: homelab_filesystem_free_space_GB
+        expr: node_filesystem_free_bytes / 1024 ^ 3 or node_filesystem_free / 1024 ^ 3 or raidFreeSize / 1024 ^ 3
+
+      - record: homelab_filesystem_size_GB
+        expr: node_filesystem_size_bytes / 1024 ^ 3 or node_filesystem_size / 1024 ^ 3 or raidTotalSize / 1024 ^ 3
+
+      # Services (systemd on Linux, service state on Windows)
+      - record: homelab_service_status
+        expr: windows_service_state{state=~"running|ok"} or wmi_service_state{state="running"} or node_systemd_unit_state{state="active"}
+
+      # Blackbox HTTP checks
+      - record: homelab_http_status_code
+        expr: probe_http_status_code
+
+      - record: homelab_http_status
+        expr: probe_success{module=~"http.*"}
+
+      # TLS certificate days left
+      - record: homelab_certificate
+        expr: (probe_ssl_earliest_cert_expiry - time()) / 86400
+
+      # Paperless documents per tag (joins the tag name onto the count)
+      - record: paperless_documents_by_tag
+        expr: paperless_tag_document_count{job="Paperless Metrics"} * on (id) group_left(name) paperless_tag_info

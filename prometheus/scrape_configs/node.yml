@@ -1,0 +1,28 @@
+scrape_configs:
+  - job_name: 'Node Exporter'
+    file_sd_configs:
+      - files:
+        - '../targets/*.yaml'
+        refresh_interval: 1m
+    relabel_configs:
+      - source_labels: [jobname]
+        regex: 'Node Exporter'
+        action: keep
+      - source_labels: [__address__]
+        regex: '(.+):(.+)'
+        replacement: $1
+        target_label: host
+      - source_labels: [__address__]
+        regex: '(.+):(.+)'
+        replacement: $2
+        target_label: port
+      - source_labels: [__address__]
+        target_label: instance
+
+    metric_relabel_configs:
+      # For NFS mountpoints, get source volume:
+      - source_labels: [device,fstype]
+        separator: ';'
+        regex: '(.+):/(.+)/(.+);nfs.?'
+        target_label: disk
+        replacement: '/$2'

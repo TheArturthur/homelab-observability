@@ -1,0 +1,12 @@
+[Unit]
+Description=Sync Prometheus alert rules from the monitoring git repo
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=monitoring
+Environment=HOME=/home/monitoring
+ExecStart=/home/monitoring/monitoring-repo/raspi3/rules-sync/sync.sh
+# "+" runs as root: reload Prometheus only when sync.sh installed new rules.
+ExecStartPost=+/bin/sh -c 'f=/home/monitoring/monitoring-repo/.rules-changed; [ -f "$f" ] || exit 0; rm -f "$f"; systemctl reload prometheus'

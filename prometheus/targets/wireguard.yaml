@@ -1,0 +1,7 @@
+- targets:
+    - "homeserver:9586"
+  labels:
+    jobname: "Wireguard Exporter"
+    prometheus: "homeserver"
+    alert_type: "server"
+

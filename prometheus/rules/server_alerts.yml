@@ -1,0 +1,307 @@
+# One file, identical on homeserver and raspi3 (raspi3 pulls it from git, see raspi3/rules-sync).
+#
+# Routing contract (alertmanager.yml):
+#   severity="critical"  -> Telegram, now. Something is broken or about to lose data and needs me.
+#   severity="warning"   -> dashboard only (read from the Alertmanager API, no push notification).
+#   severity="info"      -> dashboard only.
+#   alertname="Alertmanager Notifications Failing" -> ntfy (Telegram may be the thing failing).
+
+groups:
+  # ───────────────────────────── HEARTBEAT → Uptime Kuma on homenas ─────────────────────────────
+  # Dead man's switch: always firing. Alertmanager posts it to a Kuma push monitor on the NAS every
+  # 5 min; when homeserver, Prometheus or Alertmanager dies, the beat stops and Kuma tells Telegram
+  # from the NAS. Only the homeserver copy is routed (prometheus="homeserver").
+  - name: heartbeat
+    rules:
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: heartbeat
+          host: '{{ $externalLabels.prometheus }}'
+        annotations:
+          summary: Heartbeat to Uptime Kuma on homenas. Always firing by design.
+
+  # ───────────────────────────── CRITICAL → Telegram ─────────────────────────────
+  - name: critical
+    rules:
+      - alert: Host Unreachable
+        # The TS PING job only counts from raspi3 (its view of homeserver from outside the house);
+        # homeserver probing its own overlay-network DNS name fails and is not a down host.
+        expr: |
+          probe_success{alert_type="server", jobname="Blackbox Check PING"} == 0
+          or probe_success{alert_type="server", jobname="Blackbox Check VPN PING", prometheus="raspi3"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Server {{ $labels.host }} does not answer ping (seen from {{ $labels.prometheus }}).
+
+      - alert: NAS Storage Degraded
+        expr: raidStatus{alert_type="server"} != 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.host }}: {{ $labels.raidName }} is not Normal (status {{ $value }}). Check DSM Storage Manager now."
+
+      - alert: NAS Disk Failing
+        expr: diskStatus{alert_type="server"} != 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.host }}: disk {{ $labels.diskID }} is not Normal (status {{ $value }})."
+
+      - alert: NAS Disk Bad Sectors Rising
+        # diskBadSector is a gauge (reallocated count), so compare with a day ago instead of increase().
+        # Note: a disk with a stable non-zero baseline is fine; only growth fires.
+        expr: diskBadSector{alert_type="server"} - (diskBadSector{alert_type="server"} offset 24h) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.host }}: disk {{ $labels.diskID }} gained {{ $value }} bad sectors in 24h. Check backups and plan a replacement."
+
+      - alert: NAS Disk Health Not Normal
+        expr: diskHealthStatus{alert_type="server"} != 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.host }}: disk {{ $labels.diskID }} health status is {{ $value }} (1 = Normal). Check DSM Storage Manager."
+
+      - alert: Backup Stale
+        # restic-backup.sh should write restic_backup_last_success_timestamp_seconds to the node_exporter
+        # textfile directory. Fires while the metric is missing too: no proof of a backup is no backup.
+        expr: (time() - max(restic_backup_last_success_timestamp_seconds) > 30 * 3600) or absent(restic_backup_last_success_timestamp_seconds)
+        for: 1h
+        labels:
+          severity: critical
+          host: '{{ $externalLabels.prometheus }}'
+        annotations:
+          summary: No successful restic backup in the last 30 hours (or no backup metric at all).
+
+      - alert: Restore Test Stale
+        # restic-restore-test.sh (monthly timer, first Sunday) restores the newest dump of every live
+        # database from B2 and writes this metric only on success. 35 days = one missed run.
+        expr: (time() - max(restic_restore_test_last_success_timestamp_seconds) > 35 * 86400) or absent(restic_restore_test_last_success_timestamp_seconds)
+        for: 6h
+        labels:
+          severity: warning
+          host: '{{ $externalLabels.prometheus }}'
+        annotations:
+          summary: No successful restic restore test in the last 35 days (or no restore-test metric at all). Run systemctl start restic-restore-test and read /var/log/restic-restore-test.log.
+
+      - alert: Hyper Backup Stale
+        # homenas Hyper Backup → Backblaze: the only off-site copy of the irreplaceable data. A helper
+        # script (not in this repo) reads the NAS's task-completed notification mails hourly and exports
+        # one timestamp per active task.
+        # Nightly tasks: 30 h = one missed night. Fires while the metric is missing too.
+        expr: (time() - synology_hyperbackup_last_success_timestamp_seconds > 30 * 3600) or absent(synology_hyperbackup_last_success_timestamp_seconds)
+        for: 1h
+        labels:
+          severity: critical
+          host: '{{ $externalLabels.prometheus }}'
+        annotations:
+          summary: "Hyper Backup task {{ $labels.task }} on homenas has no successful run in the last 30 hours (or no metric at all). Check Hyper Backup in DSM; if the NAS mails are arriving, check the metrics exporter timer and its mail cache."
+
+      - alert: Hyper Backup Integrity Check Stale
+        # DSM runs a weekly integrity check per task (Sundays). 9 days = one missed check.
+        expr: time() - synology_hyperbackup_last_integrity_check_timestamp_seconds > 9 * 86400
+        for: 6h
+        labels:
+          severity: warning
+          host: '{{ $externalLabels.prometheus }}'
+        annotations:
+          summary: "Hyper Backup task {{ $labels.task }} on homenas has no completed integrity check in the last 9 days. Check its schedule in Hyper Backup."
+
+      - alert: Hyper Backup Integrity Check Failed
+        # A failed integrity check newer than the last good one means the Backblaze copy may not restore.
+        expr: synology_hyperbackup_last_integrity_failure_timestamp_seconds > synology_hyperbackup_last_integrity_check_timestamp_seconds
+        for: 5m
+        labels:
+          severity: critical
+          host: '{{ $externalLabels.prometheus }}'
+        annotations:
+          summary: "The last integrity check of Hyper Backup task {{ $labels.task }} on homenas failed: the off-site copy may not be restorable."
+
+      - alert: Ollama Without GPU
+        # Past incident: Ollama started with GPU discovery timed out and ran on CPU for two days with
+        # nothing noticing. ollama-gpu-probe.sh (every 5 min, not in this repo) reads the
+        # "inference compute" line of the current container start and restarts Ollama itself (2 per 6 h).
+        # This only fires when that self-heal failed, or the probe stopped.
+        expr: ollama_gpu_available == 0 or (time() - ollama_gpu_probe_last_run_timestamp_seconds > 3600)
+        for: 15m
+        labels:
+          severity: warning
+          host: '{{ $externalLabels.prometheus }}'
+        annotations:
+          summary: Ollama is still on CPU after the probe restarted it (up to 2 restarts per 6 h), or the probe has not run for 1 h. The GPU itself may be gone - check nvidia-smi and the ollama startup log (library=CUDA).
+
+      - alert: Systemd Unresponsive
+        # node_exporter cannot read units when PID 1 is frozen (past incident: systemd caught SEGV
+        # and froze; no timer fired, restic never ran). Processes already running keep going, so
+        # nothing else notices.
+        expr: node_scrape_collector_success{collector="systemd"} == 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.host }}: systemd (PID 1) is not answering; timers and backups are not running. Reboot needed."
+
+      - alert: Disk Almost Full
+        expr: |
+          (homelab_filesystem_percentage_usage{alert_type="server", fstype!~"nfs.*|cifs|tmpfs"} > 92 unless {module="synology"})
+          or homelab_filesystem_percentage_usage{host="homenas", hrStorageDescr="/volume1"} > 92
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.host }}: {{ $labels.mountpoint }}{{ $labels.hrStorageDescr }} is {{ humanize $value }}% full."
+
+      - alert: Disk Filling Fast
+        expr: |
+          predict_linear(node_filesystem_avail_bytes{alert_type="server", fstype!~"nfs.*|cifs|tmpfs|overlay"}[6h], 24 * 3600) < 0
+          and node_filesystem_avail_bytes{alert_type="server", fstype!~"nfs.*|cifs|tmpfs|overlay"} / node_filesystem_size_bytes < 0.20
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.host }}: {{ $labels.mountpoint }} will be full within 24 hours at the current rate."
+
+      - alert: Core Service Down
+        expr: homelab_service_status{alert_type="server", name=~"(docker|ssh|cloudflared|prometheus|alertmanager)\\.service"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.host }}: core service {{ $labels.name }} is not active."
+
+      - alert: Web Down
+        # 15m, not 5m: short blips (restarts, updates) were most of the old Web Unreachable noise.
+        expr: homelab_http_status{alert_type="server"} == 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} has failed its HTTPS check for 15 minutes."
+
+      - alert: Certificate Expiring
+        expr: homelab_certificate{alert_type="server"} < 7
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "TLS certificate of {{ $labels.service }} expires in {{ humanize $value }} days."
+
+      - alert: Memory Exhausted
+        expr: homelab_memory_percentage_usage{alert_type="server", module!="synology"} > 95
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.host }}: memory at {{ humanize $value }}% for 10 minutes; OOM kills likely."
+
+  # ───────────────────────────── Watch the watchers ─────────────────────────────
+  - name: monitoring-health
+    rules:
+      - alert: Alertmanager Notifications Failing
+        expr: increase(alertmanager_notifications_failed_total{integration!="webhook"}[15m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Alertmanager on {{ $labels.instance }} failed to deliver {{ $labels.integration }} notifications."
+
+      - alert: Prometheus Config Reload Failed
+        expr: prometheus_config_last_reload_successful == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus on {{ $labels.prometheus }} could not load its new config; it is running the old one."
+
+      - alert: Prometheus Rule Failures
+        expr: increase(prometheus_rule_evaluation_failures_total[15m]) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus on {{ $labels.prometheus }} has failing rule evaluations in {{ $labels.rule_group }}."
+
+  # ───────────────────────────── WARNING / INFO → dashboard ─────────────────────────────
+  - name: minor
+    rules:
+      - alert: Exporter Down
+        expr: up{alert_type="server"} == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "On host {{ $labels.host }}, the exporter {{ $labels.job }} is down."
+
+      - alert: Disk Usage
+        expr: |
+          (homelab_filesystem_percentage_usage{alert_type="server", fstype!~"nfs.*|cifs|tmpfs"} > 80 unless {module="synology"})
+          or homelab_filesystem_percentage_usage{host="homenas", hrStorageDescr="/volume1"} > 80
+        for: 30m
+        labels:
+          severity: warning
+          d1_exempt: "true"
+        annotations:
+          summary: "{{ $labels.host }}: {{ $labels.mountpoint }}{{ $labels.hrStorageDescr }} is {{ humanize $value }}% full."
+
+      - alert: CPU Usage
+        expr: homelab_cpu_percentage_usage{alert_type="server"} > 90
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }}: CPU at {{ humanize $value }}% for 15 minutes."
+
+      - alert: Memory Usage
+        expr: homelab_memory_percentage_usage{alert_type="server", module!="synology"} > 85
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }}: memory at {{ humanize $value }}% for 15 minutes."
+
+      - alert: Service Down
+        expr: homelab_service_status{alert_type="server", name!~"(docker|ssh|cloudflared|prometheus|alertmanager)\\.service"} == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }}: service {{ $labels.name }} is not active."
+
+      - alert: High Temperature
+        # CPU package/core sensors only: the nct6775 board chip reports unwired inputs as 127.5 / 3.9e6.
+        expr: node_hwmon_temp_celsius{alert_type="server", chip=~".*coretemp.*|.*cpu_thermal.*"} > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.host }}: sensor {{ $labels.chip }}/{{ $labels.sensor }} at {{ humanize $value }} °C."
+
+      - alert: Certificate Expiring Soon
+        expr: homelab_certificate{alert_type="server"} < 21
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "TLS certificate of {{ $labels.service }} expires in {{ humanize $value }} days; renewal may be stuck."
+
+      - alert: Server Rebooted
+        expr: homelab_uptime_minutes{alert_type="server"} < 15
+        labels:
+          severity: info
+        annotations:
+          summary: "{{ $labels.host }} restarted {{ humanize $value }} minutes ago."
+
+      - alert: Documents in Paperless Inbox
+        expr: paperless_documents_by_tag{name="INBOX"} > 0
+        for: 1h
+        labels:
+          severity: info
+        annotations:
+          summary: "{{ $value }} documents in Paperless' inbox waiting to be sorted."

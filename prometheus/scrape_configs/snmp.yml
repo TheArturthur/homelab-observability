@@ -1,0 +1,66 @@
+scrape_configs:
+  - job_name: 'SNMP Metrics'
+    file_sd_configs:
+      - files:
+        - '../targets/*.yaml'
+        refresh_interval: 1m
+    relabel_configs:
+      - source_labels: [jobname]
+        regex: 'SNMP Metrics'
+        action: keep
+      - source_labels: [__address__]
+        regex: '(.+):(.+)'
+        replacement: $1
+        target_label: host
+      - source_labels: [__address__]
+        regex: '(.+):(.+)'
+        replacement: $2
+        target_label: port
+      - source_labels: [__address__]
+        target_label: instance
+
+  - job_name: 'SNMP Exporter'
+    scrape_timeout: 30s
+    metrics_path: /snmp
+    file_sd_configs:
+      - files:
+        - '../targets/*.yaml'
+        refresh_interval: 1m
+    relabel_configs:
+      - source_labels: [jobname]
+        regex: 'SNMP Exporter'
+        action: keep
+      - source_labels: [__address__]
+        regex: '(.+)(:(.+))?'
+        replacement: $1
+        target_label: host
+      - source_labels: [__address__]
+        target_label: instance
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__address__]
+        regex: '(.+):(.+)'
+        replacement: $2
+        target_label: port
+      - source_labels: [module]
+        target_label: __param_module
+      - target_label: __address__
+        replacement: "homeserver:9116"
+
+    metric_relabel_configs:
+      # Disk label for comparing with other hosts:
+      - source_labels: [hrStorageDescr]
+        regex: '/(.*)'
+        target_label: disk
+        replacement: '/$1'
+
+  - job_name: 'DSM Version Exporter'
+    file_sd_configs:
+      - files:
+        - '../targets/*.yaml'
+    relabel_configs:
+      - source_labels: [jobname]
+        regex: 'DSM Version Exporter'
+        action: keep
+      - source_labels: [host]
+        target_label: instance

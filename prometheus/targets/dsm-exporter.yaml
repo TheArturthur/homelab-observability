@@ -1,0 +1,8 @@
+- targets:
+    - "homeserver:8000"
+  labels:
+    jobname: "DSM Version Exporter"
+    prometheus: "homeserver"
+    host: "homenas"
+    alert_type: "server"
+

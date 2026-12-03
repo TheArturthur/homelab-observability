@@ -1,0 +1,4 @@
+# Basic auth for the Alertmanager HTTP API. Generate the hash with:
+#   htpasswd -nBC 10 "" | tr -d ':\n'
+basic_auth_users:
+  backend: "<bcrypt-hash>"

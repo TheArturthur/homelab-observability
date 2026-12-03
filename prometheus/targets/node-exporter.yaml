@@ -1,0 +1,18 @@
+- targets:
+    - "macbook:9100"
+  labels:
+    jobname: "Node Exporter"
+    prometheus: "homeserver"
+
+- targets:
+    - "homeserver:9100"
+  labels:
+    jobname: "Node Exporter"
+    prometheus: "homeserver"
+    alert_type: "server"
+
+- targets:
+    - "desktop:9100"
+  labels:
+    jobname: "Node Exporter"
+    prometheus: "homeserver"

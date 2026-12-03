@@ -1,0 +1,27 @@
+---
+
+networks:
+  loki:
+
+services:
+  loki:
+    image: grafana/loki:latest
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/config.yml
+    networks:
+      - loki
+    volumes:
+      - /opt/monitoring/loki/configs/loki/config.yml:/etc/loki/config.yml:ro
+
+        #  promtail:
+        #    image: grafana/promtail:latest
+        #    volumes:
+        #      - /var/log:/var/log
+        #      - /docker/appdata/loki/configs/promtail/config.yml:/etc/promtail/config.yml:ro
+        #    command: -config.file=/etc/promtail/config.yml
+        #    networks:
+        #      - loki
+

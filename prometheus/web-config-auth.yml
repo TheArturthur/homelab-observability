@@ -1,0 +1,10 @@
+# Basic auth only, no TLS: binds are loopback + the VPN/overlay network. One read-only user per
+# consumer so each can be revoked alone. The plaintext passwords live in the secret store
+# (see .env.example: PROMETHEUS_BASIC_AUTH_*); only bcrypt hashes appear here.
+# Generate a hash with:  htpasswd -nBC 10 "" | tr -d ':\n'
+basic_auth_users:
+  prometheus: "<bcrypt-hash>"   # Prometheus self-scrape
+  grafana: "<bcrypt-hash>"      # Grafana datasource
+  dashboard: "<bcrypt-hash>"    # external dashboard adapter
+  agents: "<bcrypt-hash>"       # automation agents
+  raspi3: "<bcrypt-hash>"       # cross-host federation scrape from the Raspberry Pi

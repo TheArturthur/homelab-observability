@@ -1,0 +1,7 @@
+- targets:
+    - "homeserver:35789"
+  labels:
+    jobname: "Cloudflare Tunnel"
+    prometheus: "homeserver"
+    alert_type: "server"
+

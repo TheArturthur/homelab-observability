@@ -1,0 +1,21 @@
+scrape_configs:
+  - job_name: 'Jellyfin Metrics'
+    file_sd_configs:
+      - files:
+        - '../targets/*.yaml'
+        refresh_interval: 1m
+    relabel_configs:
+      - source_labels: [jobname]
+        regex: 'Jellyfin Metrics'
+        action: keep
+      - source_labels: [__address__]
+        regex: '(.+):(.+)'
+        replacement: $1
+        target_label: host
+      - source_labels: [__address__]
+        regex: '(.+):(.+)'
+        replacement: $2
+        target_label: port
+      - source_labels: [__address__]
+        target_label: instance
+

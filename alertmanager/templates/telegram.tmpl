@@ -1,0 +1,30 @@
+{{ define "__homelab_text_alert_list" }}{{ range . }}
+
+---
+ 💻 {{ .Labels.host | toUpper }} 
+{{ if eq .Labels.severity "critical" }} 🚨 {{ else if eq .Labels.severity "warning" }} ⚠️  {{ end }} <b>{{ .Labels.alertname }}</b>
+{{- if .Annotations.summary }}
+ ℹ️  {{ .Annotations.summary }}{{ end }}
+{{- if .Annotations.description }}
+ ℹ️  {{ .Annotations.description }}{{ end }}
+ 🏷 Labels: {{ range (.Labels.Remove (stringSlice "job" "instance" "jobname" "prometheus" "alert_type" "alertname" "severity" "module" "mode" "host")).SortedPairs }}  
+<b><i>{{ .Name }}</i></b>: <code>{{ .Value }}</code>{{ end }}{{ end }}
+---
+{{ end -}}
+
+{{ define "telegram.homelab.message" }}
+{{ if gt (len .Alerts.Firing) 0 }}
+🔥  {{ len .Alerts.Firing }} Alerts Firing from <b>{{ (index .Alerts 0).Labels.prometheus }}</b>  🔥
+{{- template "__homelab_text_alert_list" .Alerts.Firing }}
+{{- end }}
+
+{{ if gt (len .Alerts.Resolved) 0 }}
+✅  {{ len .Alerts.Resolved }} Alerts Resolved from <b>{{ (index .Alerts 0).Labels.prometheus }}</b> ✅
+{{- template "__homelab_text_alert_list" .Alerts.Resolved -}}
+{{ end }}
+
+📊<a href="https://grafana.example.com/"   >Grafana</a>
+💊<a href="https://alertmanager.home.example.com/" >Alertmanager</a>
+💊<a href="https://prometheus.home.example.com/"   >Prometheus</a>
+{{ end }}
+

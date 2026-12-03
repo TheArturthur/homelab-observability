@@ -1,0 +1,6 @@
+- targets:
+    - "desktop:4445"
+  labels:
+    jobname: "OhmGraphite Exporter"
+    prometheus: "homeserver"
+

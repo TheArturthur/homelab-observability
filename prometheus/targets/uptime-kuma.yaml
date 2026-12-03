@@ -1,0 +1,6 @@
+- targets:
+    - "homeserver:2997"
+  labels:
+    jobname: "Uptime Kuma Metrics"
+    prometheus: "homeserver"
+

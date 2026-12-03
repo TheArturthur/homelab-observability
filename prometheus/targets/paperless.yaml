@@ -1,0 +1,7 @@
+- targets:
+    - "homeserver:8011"
+  labels:
+    jobname: "Paperless Metrics"
+    prometheus: "homeserver"
+    alert_type: "server"
+

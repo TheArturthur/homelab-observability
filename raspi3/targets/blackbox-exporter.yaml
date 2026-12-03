@@ -1,0 +1,25 @@
+- targets:
+    - raspi3
+  labels:
+    jobname: Blackbox Check PING
+    module: icmp
+    prometheus: raspi3
+    alert_type: server
+
+- targets:
+    # Overlay-network (VPN) IP: raspi3 cannot resolve the overlay DNS names, so a name probe always failed.
+    - 192.0.2.10
+  labels:
+    host: homeserver
+    jobname: Blackbox Check VPN PING
+    module: icmp
+    prometheus: raspi3
+    alert_type: server
+
+- targets:
+    - raspi3:9115
+  labels:
+    jobname: Blackbox Exporter Metrics
+    prometheus: raspi3
+    alert_type: server
+

@@ -1,0 +1,6 @@
+- targets:
+    - "homeserver:3100"
+  labels:
+    jobname: "Loki Metrics"
+    alert_type: server
+    prometheus: homeserver

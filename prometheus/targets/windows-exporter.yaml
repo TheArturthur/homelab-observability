@@ -1,0 +1,6 @@
+- targets:
+    - "desktop:9182"
+  labels:
+    jobname: "Windows Exporter"
+    prometheus: "homeserver"
+

@@ -1,0 +1,7 @@
+- targets:
+    - homeserver:9093
+    - raspi3:9093
+  labels:
+    jobname: Alertmanager Metrics
+    prometheus: homeserver
+    alert_type: server

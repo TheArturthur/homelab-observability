@@ -1,0 +1,15 @@
+# Secrets never live in this repo. Configs reference them by path (*_file, credentials_file),
+# e.g. /run/secrets/telegram_bot_token. In the private original they are kept as SOPS-encrypted files.
+**/secrets/
+**/certs/
+*.env
+.env*
+!.env.example
+*.key
+*.pem
+*.sops
+
+# Local backups and generated data
+*.bak*
+*.pre-deploy
+**/data/

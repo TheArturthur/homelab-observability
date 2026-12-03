@@ -1,0 +1,6 @@
+- targets:
+    - "homeserver:9091"
+  labels:
+    jobname: "Diun Metrics"
+    prometheus: "homeserver"
+

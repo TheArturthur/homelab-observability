@@ -1,0 +1,14 @@
+- targets:
+    - "homeserver:9323"
+  labels:
+    jobname: "Docker"
+    prometheus: "homeserver"
+    alert_type: "server"
+
+- targets:
+    - "macbook:9323"
+    - "desktop:9323"
+  labels:
+    jobname: "Docker"
+    prometheus: "homeserver"
+
